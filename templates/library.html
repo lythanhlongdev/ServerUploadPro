@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>LAN Vault — Thư Viện</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,700;9..144,900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+/* ═══════════════════════════════════════════════════════════
+   LIBRARY v7 — Architecture Notes
+   ───────────────────────────────────────────────────────────
+   ROOT CAUSE OF v6 SCROLL BUG:
+   .main used min-height:100vh → page grew → WINDOW scrolled.
+   But IntersectionObserver used root: scrollBox (a child div).
+   Mismatch: observer watches scrollBox, scroll happens on window
+   → sentinel never exits scrollBox viewport → no new batches.
+
+   v7 FIX: Let window scroll. Use root:null (window) for both
+   cardObserver and sentinelObs. Works perfectly.
+   ═══════════════════════════════════════════════════════════ */
+
+/* GRID */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+}
+@media (max-width: 600px) {
+  .media-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 7px; padding: 8px; }
+}
+@media (min-width: 1400px) {
+  .media-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+}
+
+/* CARD */
+.mcard {
+  border-radius: 10px; overflow: hidden;
+  border: 1.5px solid var(--border);
+  cursor: pointer; position: relative;
+  aspect-ratio: 1; background: var(--surface2);
+  transition: transform .18s, box-shadow .18s, border-color .18s;
+  will-change: transform;
+}
+.mcard:hover { transform: translateY(-3px) scale(1.01); box-shadow: 0 10px 32px rgba(0,0,0,.13); border-color: var(--accent); }
+.mcard:active { transform: scale(.97); }
+
+/* SKELETON */
+.mcard.skeleton {
+  background: linear-gradient(90deg, #eef0f5 25%, #e2e5ed 50%, #eef0f5 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+.mcard.skeleton-video {
+  background: linear-gradient(90deg, #1e2235 25%, #252b40 50%, #1e2235 75%);
+  background-size: 200% 100%;
+  animation: shimmer-dark 1.4s infinite linear;
+}
+@keyframes shimmer { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+@keyframes shimmer-dark { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+
+/* THUMB */
+.mcard .thumb {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  opacity: 0; transition: opacity .3s ease;
+  position: absolute; inset: 0; will-change: opacity;
+}
+.mcard .thumb.ready { opacity: 1; }
+
+/* ICON FALLBACK */
+.mcard .fph {
+  width: 100%; height: 100%;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px;
+  font-size: 28px; position: absolute; inset: 0;
+}
+.fext {
+  font-family: 'DM Mono', monospace; font-size: 9px;
+  text-transform: uppercase; color: var(--text3);
+  background: var(--border); padding: 2px 6px; border-radius: 3px;
+}
+
+/* VIDEO BADGE */
+.vtag {
+  position: absolute; top: 6px; right: 6px;
+  background: rgba(0,0,0,.75); backdrop-filter: blur(6px);
+  color: #fff; font-size: 9px; font-family: 'DM Mono', monospace;
+  padding: 2px 7px; border-radius: 4px; letter-spacing: .4px;
+  pointer-events: none; z-index: 2;
+}
+
+/* RETRY DOT */
+.retry-dot {
+  position: absolute; top: 6px; left: 6px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #f59e0b; z-index: 3;
+  animation: blink .8s infinite;
+  pointer-events: none;
+}
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .2 } }
+
+/* HOVER OVERLAY */
+.mov {
+  position: absolute; inset: 0;
+  background: linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,0) 52%);
+  opacity: 0; transition: opacity .18s;
+  display: flex; flex-direction: column;
+  justify-content: flex-end; padding: 8px; z-index: 1;
+}
+.mcard:hover .mov, .mcard:active .mov { opacity: 1; }
+.mname {
+  font-size: 10px; font-weight: 600; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-bottom: 5px; line-height: 1.3;
+}
+.macts { display: flex; gap: 4px; }
+.ib {
+  width: 28px; height: 28px; border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.28);
+  background: rgba(255,255,255,.18); backdrop-filter: blur(8px);
+  color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 12px;
+  transition: background .12s;
+}
+.ib:hover, .ib:active { background: rgba(255,255,255,.38); }
+
+/* SENTINEL */
+#sentinel {
+  text-align: center; padding: 20px;
+  font-size: 12px; color: var(--text3);
+  font-family: 'DM Mono', monospace;
+}
+#sentinel.loading { color: var(--accent); }
+#sentinel.done { color: var(--green); }
+
+/* INFO BAR — sticky below topbar */
+.ibar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  position: sticky; top: 56px; z-index: 90;
+  box-shadow: 0 1px 4px rgba(0,0,0,.04);
+}
+.ichip {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 9px;
+  font-weight: 600; color: var(--text2); font-size: 11px;
+}
+.ichip.green { background: var(--green-lt); border-color: #a7f3d0; color: var(--green); }
+.ichip.blue { background: var(--accent-lt); border-color: var(--accent-lt2); color: var(--accent); }
+.sort-sel {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+  padding: 5px 9px; font-family: 'DM Sans', sans-serif; font-size: 12px;
+  color: var(--text2); cursor: pointer; outline: none;
+}
+
+/* PROGRESS BAR */
+#thumbProgress {
+  position: fixed; top: 0; left: var(--sb-w); right: 0; height: 2px;
+  z-index: 9999; pointer-events: none;
+  opacity: 0; transition: opacity .4s;
+}
+#thumbProgressBar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--purple));
+  width: 0%; transition: width .25s ease;
+  border-radius: 0 1px 1px 0;
+}
+
+/* LOAD MORE FALLBACK BUTTON */
+#loadMoreBtn {
+  display: none;
+  margin: 12px auto 20px;
+  padding: 10px 28px;
+  background: var(--accent-lt); color: var(--accent);
+  border: 1.5px solid var(--accent-lt2); border-radius: 8px;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  font-family: 'DM Sans', sans-serif;
+  transition: all .15s; white-space: nowrap;
+}
+#loadMoreBtn:hover { background: var(--accent); color: #fff; }
+
+/* STICKY TOPBAR */
+.topbar { position: sticky; top: 0; z-index: 100; }
+</style>
+</head>
+<body>
+<div class="sb-overlay"></div>
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-logo">
+    <div class="sb-mark">⬡</div>
+    <div>
+      <div class="sb-name">LAN<span>Vault</span></div>
+      <div class="sb-sub">v7</div>
+    </div>
+  </div>
+  <nav class="sb-nav">
+    <a class="sb-item" href="/"><i>⬆</i> Upload</a>
+    <a class="sb-item active" href="/library"><i>🎬</i> Thư Viện</a>
+    <a class="sb-item" href="/security"><i>🔒</i> Bảo Mật <span class="sb-badge" id="blockedBadge" style="display:none"></span></a>
+    <a class="sb-item" href="/logs"><i>📋</i> Nhật Ký</a>
+    <a class="sb-item" href="/monitor"><i>📊</i> Monitor</a>
+  </nav>
+  <div class="sb-foot">
+    <div class="sb-online"><div class="sb-dot"></div><div class="sb-url">…</div></div>
+  </div>
+</aside>
+
+<div class="main">
+
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:10px">
+    <button class="hamburger">☰</button>
+    <div class="tb-title">🎬 Thư Viện</div>
+  </div>
+  <div class="tb-right">
+    <div class="search-wrap"><span>🔍</span>
+      <input type="text" id="srch" placeholder="Tìm file…" oninput="applyFilter()">
+    </div>
+    <select class="sort-sel" id="sortSel" onchange="sortChange()">
+      <option value="date">Mới nhất</option>
+      <option value="name">Tên A-Z</option>
+      <option value="size">Nặng nhất</option>
+    </select>
+    <div class="view-sw">
+      <button class="vsw on" id="vg" onclick="setV('grid')" title="Lưới">⊞</button>
+      <button class="vsw" id="vl" onclick="setV('list')" title="Danh sách">☰</button>
+    </div>
+  </div>
+</header>
+
+<!-- Thumbnail loading progress bar -->
+<div id="thumbProgress"><div id="thumbProgressBar"></div></div>
+
+<!-- STATS -->
+<div class="stats-row" style="padding:12px 14px 0">
+  <div class="scard blue"><div class="sc-icon">📁</div><div><div class="sc-val" id="sc1">—</div><div class="sc-lbl">Tổng file</div></div></div>
+  <div class="scard green"><div class="sc-icon">💾</div><div><div class="sc-val" id="sc2">—</div><div class="sc-lbl">Dung lượng</div></div></div>
+  <div class="scard purple"><div class="sc-icon">🖼</div><div><div class="sc-val" id="sc3">—</div><div class="sc-lbl">Ảnh</div></div></div>
+  <div class="scard amber"><div class="sc-icon">📹</div><div><div class="sc-val" id="sc4">—</div><div class="sc-lbl">Video</div></div></div>
+</div>
+
+<!-- INFO BAR sticky -->
+<div class="ibar">
+  <div class="filter-pills" id="pills">
+    <button class="pill on" data-f="all">Tất cả</button>
+    <button class="pill" data-f="image">🖼 Ảnh</button>
+    <button class="pill" data-f="video">🎬 Video</button>
+    <button class="pill" data-f="audio">🎵 Audio</button>
+    <button class="pill" data-f="file">📄 Khác</button>
+  </div>
+  <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+    <span class="ichip" id="countChip">0 file</span>
+    <span class="ichip blue" id="loadedChip">0 thumb</span>
+  </div>
+</div>
+
+<!-- GRID -->
+<div id="gridView">
+  <div id="grid" class="media-grid"></div>
+  <div id="sentinel" class="loading">⏳ Đang tải…</div>
+  <!-- Fallback if observer doesn't fire (iframe/unusual env) -->
+  <button id="loadMoreBtn" onclick="renderBatch()">↓ Tải thêm</button>
+</div>
+
+<!-- LIST -->
+<div id="listView" style="display:none;padding:0 14px 14px"></div>
+
+<!-- EMPTY -->
+<div id="emptyPh" class="empty-ph" style="display:none">📭 Thư viện trống</div>
+
+</div><!-- .main -->
+</div><!-- .layout -->
+
+<!-- LIGHTBOX -->
+<div class="lb" id="lb">
+  <button class="lb-close" onclick="closeLb()">✕</button>
+  <button class="lb-nav" id="lbP" onclick="navLb(-1)">‹</button>
+  <button class="lb-nav" id="lbN" onclick="navLb(1)">›</button>
+  <div id="lbMedia"></div>
+  <div class="lb-bar">
+    <div class="lb-info" id="lbInfo"></div>
+    <button class="btn btn-ghost btn-sm" id="lbDl">⬇ Tải về</button>
+  </div>
+</div>
+
+<div id="toasts" class="toast-wrap"></div>
+<script src="/static/shared.js"></script>
+<script>
+/*
+ * ════════════════════════════════════════════════════════════════════
+ *  LIBRARY v7 — Scroll & Thumbnail Engine
+ * ════════════════════════════════════════════════════════════════════
+ *
+ *  BUG ROOT CAUSE (v6):
+ *  ─────────────────────
+ *  IntersectionObserver(root: scrollBox) requires scrollBox to be
+ *  the ACTUAL scroll container (overflow-y:auto/scroll). But the
+ *  real scroll was on WINDOW because .main had no height constraint.
+ *  → sentinel was always "inside" scrollBox → never triggered.
+ *
+ *  v7 ARCHITECTURE:
+ *  ─────────────────
+ *  • Window scrolls naturally (no overflow trap)
+ *  • root: null = window viewport for ALL observers ✓
+ *  • Sentinel at grid bottom → enters window viewport on scroll ✓
+ *  • cardObserver pre-loads thumbs 500px before visible
+ *
+ *  THUMBNAIL ENGINE:
+ *  ──────────────────
+ *  • MAX_CONCUR = 6 simultaneous requests
+ *  • Per-card timeout (12s) + retry (2 attempts, backoff)
+ *  • image → /preview/ → Pillow resize 320px JPEG  (~20KB)
+ *  • video → /thumb/   → ffmpeg frame JPEG, disk cached
+ *  • HEIC → server converts to JPEG (browser can't decode HEIC)
+ *  • img.decoding='async' → non-blocking decode off main thread
+ *  • Double rAF for smooth fade-in without jank
+ * ════════════════════════════════════════════════════════════════════
+ */
+
+const BATCH       = 50;    // skeleton cards rendered per scroll trigger
+const MAX_CONCUR  = 6;     // parallel thumbnail HTTP requests
+const RETRY_MAX   = 2;     // max retry attempts per thumbnail
+const RETRY_DELAY = 1500;  // base ms before retry (multiplied by attempt)
+const REFRESH_MS  = 120_000; // auto-reload file list interval
+
+let allFiles = [], filtered = [], lbFiles = [];
+let lbIdx = 0, curF = 'all', curV = 'grid';
+let rendered = 0, thumbDone = 0, thumbExpected = 0;
+let activeLoads = 0;
+const thumbQueue = []; // { card, attempt }
+
+// ─── INTERSECTION OBSERVERS ──────────────────────────────────────────
+//
+// root: null → window viewport (correct when page scroll is on window)
+//
+// cardObserver: triggered per-card when it enters viewport.
+//   rootMargin 500px → pre-fetch thumbs before card is visible.
+//
+// sentinelObs: triggered when sentinel div enters viewport.
+//   rootMargin 800px → render next batch well before user hits bottom.
+
+const cardObserver = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      cardObserver.unobserve(e.target);
+      enqueue(e.target, 0);
+    }
+  });
+}, { root: null, rootMargin: '500px 0px', threshold: 0 });
+
+const sentinelObs = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting) renderBatch();
+}, { root: null, rootMargin: '800px 0px', threshold: 0 });
+
+sentinelObs.observe($('sentinel'));
+
+// ─── BOOT ─────────────────────────────────────────────────────────────
+async function boot() {
+  initSidebar();
+  const info = await applyBranding();
+  if (info) {
+    $('sc1').textContent = info.download_count;
+    $('sc2').textContent = info.download_size;
+  }
+  await loadFiles();
+  setInterval(softRefresh, REFRESH_MS);
+}
+
+// ─── DATA LOADING ─────────────────────────────────────────────────────
+async function loadFiles() {
+  try {
+    const d = await api('/api/download/files');
+    allFiles = d.files || [];
+    $('sc3').textContent = allFiles.filter(f => f.type === 'image').length;
+    $('sc4').textContent = allFiles.filter(f => f.type === 'video').length;
+    applyFilter();
+  } catch(e) {
+    $('sentinel').textContent = '❌ Lỗi tải danh sách — ' + e.message;
+    $('sentinel').className = '';
+  }
+}
+
+// Soft refresh: reload list without resetting grid if count unchanged
+async function softRefresh() {
+  try {
+    const d = await api('/api/download/files');
+    const newFiles = d.files || [];
+    if (newFiles.length !== allFiles.length) {
+      allFiles = newFiles;
+      $('sc3').textContent = allFiles.filter(f => f.type === 'image').length;
+      $('sc4').textContent = allFiles.filter(f => f.type === 'video').length;
+      applyFilter();
+    }
+  } catch(_) {}
+}
+
+// ─── FILTER & SORT ────────────────────────────────────────────────────
+function filterFiles() {
+  const q = ($('srch')?.value || '').toLowerCase().trim();
+  return allFiles.filter(f =>
+    (curF === 'all' || f.type === curF) &&
+    (!q || f.name.toLowerCase().includes(q))
+  );
+}
+
+function applyFilter() {
+  filtered = filterFiles();
+  lbFiles = filtered.filter(f => f.type === 'image' || f.type === 'video');
+  $('countChip').textContent = filtered.length + ' file';
+  resetGrid();
+}
+
+function sortChange() {
+  const s = $('sortSel').value;
+  if (s === 'name') allFiles.sort((a,b) => a.name.localeCompare(b.name));
+  else if (s === 'size') allFiles.sort((a,b) => b.size - a.size);
+  // 'date' = server default order (already sorted by mtime desc)
+  applyFilter();
+}
+
+$('pills').addEventListener('click', e => {
+  const b = e.target.closest('.pill');
+  if (!b) return;
+  $('pills').querySelectorAll('.pill').forEach(p => p.classList.remove('on'));
+  b.classList.add('on');
+  curF = b.dataset.f;
+  applyFilter();
+});
+
+// ─── GRID RESET ───────────────────────────────────────────────────────
+function resetGrid() {
+  // Stop any pending thumb loads for old cards
+  thumbQueue.length = 0;
+  rendered = 0; thumbDone = 0; thumbExpected = 0; activeLoads = 0;
+  updateProgress(0);
+
+  $('loadedChip').textContent = '0 thumb';
+  $('grid').innerHTML = '';
+  $('emptyPh').style.display = filtered.length ? 'none' : '';
+  $('sentinel').style.display = filtered.length ? '' : 'none';
+  $('sentinel').className = 'loading';
+  $('sentinel').textContent = '⏳ Đang tải…';
+  $('loadMoreBtn').style.display = 'none';
+
+  if (curV === 'grid') renderBatch();
+  else renderList();
+}
+
+// ─── BATCH RENDER ─────────────────────────────────────────────────────
+// Creates skeleton cards (no img src) in a DocumentFragment → 1 reflow.
+// cardObserver sets img.src only when card enters viewport.
+function renderBatch() {
+  if (curV !== 'grid') return;
+  if (rendered >= filtered.length) { markDone(); return; }
+
+  const end = Math.min(rendered + BATCH, filtered.length);
+  const frag = document.createDocumentFragment();
+
+  for (let i = rendered; i < end; i++) {
+    const card = makeCard(filtered[i], i);
+    frag.appendChild(card);
+    cardObserver.observe(card);
+  }
+
+  $('grid').appendChild(frag);
+  rendered = end;
+
+  const rem = filtered.length - rendered;
+  if (rem > 0) {
+    $('sentinel').textContent = `↓ Cuộn để xem thêm (còn ${rem} file)`;
+    $('sentinel').className = 'loading';
+    // Show manual button as fallback after many cards loaded
+    if (rendered >= 100) $('loadMoreBtn').style.display = 'block';
+  } else {
+    markDone();
+    $('loadMoreBtn').style.display = 'none';
+  }
+}
+
+function markDone() {
+  $('sentinel').textContent = `✓ ${filtered.length} file`;
+  $('sentinel').className = 'done';
+}
+
+// ─── CARD FACTORY ─────────────────────────────────────────────────────
+function makeCard(f, i) {
+  const el = document.createElement('div');
+  el.className = 'mcard ' + (f.type === 'video' ? 'skeleton-video' : 'skeleton');
+  el.dataset.name = f.name;
+  el.dataset.type = f.type;
+  el.dataset.ext  = f.ext || '';
+
+  el.innerHTML = `
+    ${f.type === 'video' ? '<div class="vtag">▶ VIDEO</div>' : ''}
+    <div class="mov">
+      <div class="mname">${esc(f.name)}</div>
+      <div class="macts">
+        <button class="ib dl-btn" title="Tải về">⬇</button>
+        <button class="ib info-btn">ℹ</button>
+      </div>
+    </div>`;
+
+  el.addEventListener('click', () => openFile(f));
+  el.querySelector('.dl-btn').addEventListener('click', e => { e.stopPropagation(); dl(f.name); });
+  el.querySelector('.info-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    toast(`${f.name}  ·  ${f.size_h}  ·  ${f.modified}`, 'info');
+  });
+
+  return el;
+}
+
+// ─── THUMBNAIL QUEUE ──────────────────────────────────────────────────
+function enqueue(card, attempt) {
+  if (activeLoads < MAX_CONCUR) loadThumb(card, attempt);
+  else thumbQueue.push({ card, attempt });
+}
+
+function drainQueue() {
+  while (thumbQueue.length && activeLoads < MAX_CONCUR) {
+    const { card, attempt } = thumbQueue.shift();
+    if (card.isConnected) loadThumb(card, attempt);
+    // else skip disconnected card (filter changed)
+  }
+}
+
+// ─── THUMBNAIL LOADER ─────────────────────────────────────────────────
+function loadThumb(card, attempt) {
+  const name = card.dataset.name;
+  const type = card.dataset.type;
+  const ext  = card.dataset.ext;
+
+  // Non-media: show icon immediately, no network request
+  if (type !== 'image' && type !== 'video') {
+    card.classList.remove('skeleton', 'skeleton-video');
+    const ph = document.createElement('div');
+    ph.className = 'fph';
+    ph.innerHTML = `${fileIcon({type,ext})}<span class="fext">${ext||'file'}</span>`;
+    card.insertBefore(ph, card.firstChild);
+    return;
+  }
+
+  activeLoads++;
+  thumbExpected = Math.max(thumbExpected, rendered);
+
+  // Retry indicator (amber dot, top-left)
+  if (attempt > 0) {
+    const dot = document.createElement('div');
+    dot.className = 'retry-dot';
+    dot.title = `Đang thử lại (${attempt}/${RETRY_MAX})…`;
+    card.appendChild(dot);
+  }
+
+  const img = new Image();
+  img.className = 'thumb';
+  img.decoding = 'async'; // decode off main thread → no jank
+
+  // URL strategy:
+  //   image → /preview/  (Pillow → 320px JPEG, ~15-40KB, much smaller than original)
+  //   video → /thumb/    (ffmpeg → 1 frame JPEG, cached on disk)
+  // ?v param prevents using stale cached 404s from previous failed requests
+  const v = attempt > 0 ? `?v=${attempt}` : '';
+  img.src = type === 'image'
+    ? `/api/download/preview/${enc(name)}${v}`
+    : `/api/download/thumb/${enc(name)}${v}`;
+
+  // Timeout: treat long silence as error → retry
+  const timer = setTimeout(() => { img.src = ''; }, 12000);
+
+  img.onload = () => {
+    clearTimeout(timer);
+    card.querySelector('.retry-dot')?.remove();
+    card.classList.remove('skeleton', 'skeleton-video');
+    card.insertBefore(img, card.firstChild);
+    // Double rAF: ensure DOM is painted before fade-in class added
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => img.classList.add('ready'))
+    );
+    thumbDone++;
+    $('loadedChip').textContent = thumbDone + ' thumb';
+    updateProgress(thumbDone / Math.max(thumbExpected, 1));
+    activeLoads--;
+    drainQueue();
+  };
+
+  img.onerror = () => {
+    clearTimeout(timer);
+    card.querySelector('.retry-dot')?.remove();
+    activeLoads--;
+
+    if (attempt < RETRY_MAX && card.isConnected) {
+      // Exponential backoff retry
+      setTimeout(() => enqueue(card, attempt + 1), RETRY_DELAY * (attempt + 1));
+    } else {
+      // Give up → show icon
+      card.classList.remove('skeleton', 'skeleton-video');
+      const ph = document.createElement('div');
+      ph.className = 'fph';
+      ph.innerHTML = type === 'video'
+        ? `🎬<span class="fext">VIDEO</span>`
+        : `🖼<span class="fext">${ext||'IMG'}</span>`;
+      card.insertBefore(ph, card.firstChild);
+      drainQueue();
+    }
+  };
+}
+
+// ─── PROGRESS BAR ─────────────────────────────────────────────────────
+function updateProgress(ratio) {
+  const pct = Math.min(100, Math.round((ratio || 0) * 100));
+  $('thumbProgressBar').style.width = pct + '%';
+  $('thumbProgress').style.opacity = pct >= 100 ? '0' : '1';
+}
+
+// ─── LIST VIEW ────────────────────────────────────────────────────────
+function renderList() {
+  $('gridView').style.display = 'none';
+  $('listView').style.display = '';
+  if (!filtered.length) { $('listView').innerHTML = ''; return; }
+  $('listView').innerHTML = `
+    <table class="ftbl"><thead><tr>
+      <th>File</th><th>Loại</th><th>Size</th><th>Ngày</th><th></th>
+    </tr></thead><tbody>${
+      filtered.map(f => `<tr onclick='openFile(${JSON.stringify(f).replace(/'/g,"\\'")})'>\
+        <td><span>${fileIcon(f)}</span> <span class="fn">${esc(f.name)}</span></td>
+        <td><span class="fext">${esc(f.ext||'?')}</span></td>
+        <td class="fs">${esc(f.size_h)}</td>
+        <td class="fd">${esc(f.modified)}</td>
+        <td onclick="event.stopPropagation()">
+          <button class="btn btn-ghost btn-sm" onclick="dl('${esc(f.name)}')">⬇</button>
+        </td></tr>`).join('')
+    }</tbody></table>`;
+}
+
+function setV(v) {
+  curV = v;
+  $('vg').classList.toggle('on', v === 'grid');
+  $('vl').classList.toggle('on', v === 'list');
+  if (v === 'grid') {
+    $('gridView').style.display = '';
+    $('listView').style.display = 'none';
+    if (!rendered) renderBatch();
+  } else {
+    renderList();
+  }
+}
+
+// ─── OPEN / DOWNLOAD ──────────────────────────────────────────────────
+function openFile(f) {
+  if (!f) return;
+  if (f.type === 'image' || f.type === 'video') {
+    lbIdx = lbFiles.findIndex(x => x.name === f.name);
+    if (lbIdx < 0) lbIdx = 0;
+    showLb(lbFiles[lbIdx]);
+  } else {
+    dl(f.name);
+  }
+}
+
+function dl(name) {
+  const a = document.createElement('a');
+  a.href = `/api/download/dl/${enc(name)}`;
+  a.download = name; a.click();
+}
+
+// ─── LIGHTBOX ─────────────────────────────────────────────────────────
+function showLb(f) {
+  stopLbMedia();
+  $('lb').classList.add('on');
+  $('lbInfo').textContent = f.name + '  ·  ' + f.size_h;
+  $('lbDl').onclick = () => dl(f.name);
+  $('lbP').style.display = lbFiles.length > 1 ? 'flex' : 'none';
+  $('lbN').style.display = lbFiles.length > 1 ? 'flex' : 'none';
+
+  if (f.type === 'image') {
+    const img = document.createElement('img');
+    img.className = 'lb-img';
+    // Instant: show 320px preview (already cached by browser from grid)
+    img.src = `/api/download/preview/${enc(f.name)}`;
+    $('lbMedia').appendChild(img);
+    // Upgrade to full resolution in background
+    const hd = new Image();
+    hd.onload = () => { if (img.isConnected) img.src = hd.src; };
+    hd.src = `/api/download/view/${enc(f.name)}`;
+
+  } else { // video
+    const vid = document.createElement('video');
+    vid.className = 'lb-video';
+    vid.controls = true; vid.playsInline = true;
+    vid.preload = 'metadata'; // don't buffer entire file
+    // Poster = thumbnail already cached → no blank while video loads
+    vid.poster = `/api/download/thumb/${enc(f.name)}`;
+    $('lbMedia').appendChild(vid);
+    vid.src = `/api/download/view/${enc(f.name)}`;
+    vid.play().catch(() => {});
+  }
+}
+
+function stopLbMedia() {
+  const v = $('lbMedia').querySelector('video');
+  if (v) { v.pause(); v.src = ''; v.load(); }
+  $('lbMedia').querySelectorAll('img').forEach(i => { i.src = ''; });
+  $('lbMedia').innerHTML = '';
+}
+
+function closeLb() { stopLbMedia(); $('lb').classList.remove('on'); }
+function navLb(d) {
+  lbIdx = (lbIdx + d + lbFiles.length) % lbFiles.length;
+  showLb(lbFiles[lbIdx]);
+}
+
+$('lb').addEventListener('click', e => { if (e.target === $('lb')) closeLb(); });
+document.addEventListener('keydown', e => {
+  if (!$('lb').classList.contains('on')) return;
+  if (e.key === 'Escape') closeLb();
+  if (e.key === 'ArrowLeft') navLb(-1);
+  if (e.key === 'ArrowRight') navLb(1);
+});
+
+// Touch swipe in lightbox
+let _tx = 0;
+$('lb').addEventListener('touchstart', e => { _tx = e.touches[0].clientX; }, { passive: true });
+$('lb').addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - _tx;
+  if (Math.abs(dx) > 50) navLb(dx < 0 ? 1 : -1);
+});
+
+boot();
+</script>
+</body>
+</html>

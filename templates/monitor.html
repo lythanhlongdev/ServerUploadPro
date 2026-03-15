@@ -1,0 +1,247 @@
+<!DOCTYPE html><html lang="vi"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>LAN Vault — Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Fraunces:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.mrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px}
+.mbox{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;box-shadow:var(--shadow)}
+.mbox-ttl{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:10px}
+.mval{font-size:28px;font-weight:800;line-height:1;margin-bottom:2px}
+.mval.ok{color:var(--green)}.mval.warn{color:var(--amber)}.mval.crit{color:var(--red)}
+.msub{font-size:11px;color:var(--text3)}
+.bar-wrap{height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:8px}
+.bar{height:100%;border-radius:99px;transition:width .6s ease}
+.bar.ok{background:var(--green)}.bar.warn{background:var(--amber)}.bar.crit{background:var(--red)}
+.srow{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px}
+.srow:last-child{border-bottom:none}
+.slbl{color:var(--text3);font-size:12px}
+.sval{font-family:'DM Mono',monospace;font-weight:700;font-size:13px}
+.net-live{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.net-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}
+.net-icon{font-size:22px;margin-bottom:5px}
+.net-spd{font-family:'DM Mono',monospace;font-size:20px;font-weight:800;margin-bottom:2px}
+.net-up-spd{color:var(--accent)}.net-dn-spd{color:var(--green)}
+.net-lbl{font-size:11px;color:var(--text3)}
+.status-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 12px;border-radius:99px;font-size:12px;font-weight:700}
+.status-chip.ok{background:var(--green-lt);color:var(--green);border:1px solid #a7f3d0}
+.status-chip.warn{background:var(--amber-lt);color:var(--amber);border:1px solid #fde68a}
+.status-chip.crit{background:var(--red-lt);color:var(--red);border:1px solid #fecaca}
+.note-box{background:#fafafa;border:1px solid var(--border);border-radius:10px;padding:16px;font-size:12px;color:var(--text2);line-height:1.8}
+.note-box h4{font-size:12px;font-weight:700;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.note-box code{background:var(--border);padding:1px 5px;border-radius:4px;font-family:'DM Mono',monospace;font-size:11px}
+.uptime-badge{font-family:'DM Mono',monospace;font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:3px 8px;color:var(--text3)}
+@media(max-width:600px){.net-live{grid-template-columns:1fr 1fr}.mval{font-size:22px}}
+</style>
+</head><body>
+<div class="sb-overlay"></div>
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-logo"><div class="sb-mark">⬡</div><div><div class="sb-name">LAN<span>Vault</span></div><div class="sb-sub">File Server v5</div></div></div>
+  <nav class="sb-nav">
+    <a class="sb-item" href="/"><i>⬆</i> Upload</a>
+    <a class="sb-item" href="/library"><i>🎬</i> Thư Viện</a>
+    <a class="sb-item" href="/security"><i>🔒</i> Bảo Mật</a>
+    <a class="sb-item" href="/logs"><i>📋</i> Nhật Ký</a>
+    <a class="sb-item active" href="/monitor"><i>📊</i> Monitor</a>
+  </nav>
+  <div class="sb-foot"><div class="sb-online"><div class="sb-dot"></div><div class="sb-url">Đang kết nối...</div></div></div>
+</aside>
+<div class="main">
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:10px"><button class="hamburger">☰</button><div class="tb-title">📊 Server Monitor</div></div>
+  <div class="tb-right">
+    <span class="auto-badge">🔄 3s</span>
+    <span class="uptime-badge" id="tsNow">--:--:--</span>
+    <span id="statusChip" class="status-chip ok">● Online</span>
+  </div>
+</header>
+<div class="content">
+
+<!-- NET LIVE -->
+<div class="mbox" style="margin-bottom:16px">
+  <div class="mbox-ttl">🌐 Tốc Độ Mạng Thời Gian Thực</div>
+  <div class="net-live">
+    <div class="net-card">
+      <div class="net-icon">⬆</div>
+      <div class="net-spd net-up-spd" id="netUp">-- B/s</div>
+      <div class="net-lbl">Upload (ra ngoài)</div>
+      <div style="font-size:10px;color:var(--text3);margin-top:3px">Tổng: <span id="netSent">—</span></div>
+    </div>
+    <div class="net-card">
+      <div class="net-icon">⬇</div>
+      <div class="net-spd net-dn-spd" id="netDn">-- B/s</div>
+      <div class="net-lbl">Download (vào server)</div>
+      <div style="font-size:10px;color:var(--text3);margin-top:3px">Tổng: <span id="netRecv">—</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- CPU + RAM + DISK -->
+<div class="mrow">
+  <div class="mbox">
+    <div class="mbox-ttl">🖥 CPU</div>
+    <div class="mval ok" id="cpuVal">—%</div>
+    <div class="msub" id="cpuSub">Đang đo...</div>
+    <div class="bar-wrap"><div class="bar ok" id="cpuBar" style="width:0%"></div></div>
+  </div>
+  <div class="mbox">
+    <div class="mbox-ttl">🧠 RAM</div>
+    <div class="mval ok" id="memVal">—%</div>
+    <div class="msub" id="memSub">—</div>
+    <div class="bar-wrap"><div class="bar ok" id="memBar" style="width:0%"></div></div>
+  </div>
+  <div class="mbox">
+    <div class="mbox-ttl">💾 Disk Upload</div>
+    <div class="mval ok" id="diskUpVal">—%</div>
+    <div class="msub" id="diskUpSub">—</div>
+    <div class="bar-wrap"><div class="bar ok" id="diskUpBar" style="width:0%"></div></div>
+  </div>
+  <div class="mbox">
+    <div class="mbox-ttl">📂 Disk Library</div>
+    <div class="mval ok" id="diskDnVal">—%</div>
+    <div class="msub" id="diskDnSub">—</div>
+    <div class="bar-wrap"><div class="bar ok" id="diskDnBar" style="width:0%"></div></div>
+  </div>
+</div>
+
+<!-- DETAIL + NOTES -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px" id="detailGrid">
+<div class="mbox">
+  <div class="mbox-ttl">📈 Chi Tiết Hệ Thống</div>
+  <div class="srow"><span class="slbl">Uptime server</span><span class="sval" id="detUptime">—</span></div>
+  <div class="srow"><span class="slbl">Kết nối đang mở</span><span class="sval" id="detConns">—</span></div>
+  <div class="srow"><span class="slbl">RAM còn trống</span><span class="sval" id="detMemFree">—</span></div>
+  <div class="srow"><span class="slbl">Disk Upload còn</span><span class="sval" id="detDiskUp">—</span></div>
+  <div class="srow"><span class="slbl">Disk Library còn</span><span class="sval" id="detDiskDn">—</span></div>
+  <div class="srow"><span class="slbl">Tải server ước tính</span><span class="sval" id="detLoad">—</span></div>
+</div>
+<div class="mbox">
+  <div class="mbox-ttl">⚠ Khuyến Nghị Tối Thiểu LAN Server</div>
+  <div class="note-box">
+    <h4>🖥 Phần cứng tối thiểu</h4>
+    CPU: 2 nhân trở lên (bất kỳ)<br>
+    RAM: <strong>2 GB</strong> (khuyến nghị 4 GB)<br>
+    Mạng LAN: <strong>100 Mbps</strong> (Gigabit tốt hơn)<br>
+    Disk: SSD cho thư mục Library cho tốc độ stream<br><br>
+    <h4>🎬 Stream video LAN 50GB</h4>
+    1 người xem HD (1080p): ~8–25 Mbps<br>
+    1 người xem 4K: ~50–100 Mbps<br>
+    Gigabit LAN = tối đa ~940 Mbps thực tế<br>
+    Cùng lúc tối đa: <code>940 / 25 ≈ 37 luồng HD</code><br><br>
+    <h4>🔑 Bottleneck thường gặp</h4>
+    ① Disk read speed (HDD chậm: 80–120 MB/s)<br>
+    ② Băng thông WiFi (WiFi 5 = ~300 Mbps thực)<br>
+    ③ RAM nếu OS cache đầy
+  </div>
+</div>
+</div>
+
+<!-- CHART placeholder -->
+<div class="mbox">
+  <div class="mbox-ttl" style="margin-bottom:14px">📉 Biểu Đồ CPU & RAM (60 điểm gần nhất)</div>
+  <canvas id="chart" height="80" style="width:100%"></canvas>
+</div>
+
+</div></div></div>
+<div id="toasts" class="toast-wrap"></div>
+<script src="/static/shared.js"></script>
+<script>
+const CPU_H=[],RAM_H=[];let ctx=null;
+
+function barCls(p){return p>=90?'crit':p>=70?'warn':'ok'}
+function valCls(p){return p>=90?'crit':p>=70?'warn':'ok'}
+
+function fmtUptime(s){
+  const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sc=s%60;
+  if(h>0)return`${h}g ${m}p`;
+  if(m>0)return`${m}p ${sc}s`;
+  return`${sc}s`;
+}
+
+function setBar(id,pct){
+  const el=$(id);if(!el)return;
+  const c=barCls(pct);
+  el.style.width=pct+'%';
+  el.className='bar '+c;
+}
+function setVal(id,txt,pct){
+  const el=$(id);if(!el)return;
+  el.textContent=txt;el.className='mval '+valCls(pct);
+}
+
+async function poll(){
+  try{
+    const d=await api('/api/monitor');
+    $('tsNow').textContent=d.ts;
+    // CPU
+    setVal('cpuVal',d.cpu_pct+'%',d.cpu_pct);
+    $('cpuSub').textContent=d.cpu_pct<50?'Nhẹ — ổn định':d.cpu_pct<80?'Trung bình':'⚠ Tải cao!';
+    setBar('cpuBar',d.cpu_pct);
+    // RAM
+    setVal('memVal',d.mem_pct+'%',d.mem_pct);
+    $('memSub').textContent=`${d.mem_avail} còn trống / ${d.mem_total_h}`;
+    setBar('memBar',d.mem_pct);
+    // Disk up
+    setVal('diskUpVal',d.disk_up_pct+'%',d.disk_up_pct);
+    $('diskUpSub').textContent=`${d.disk_up_used} / ${d.disk_up_total}`;
+    setBar('diskUpBar',d.disk_up_pct);
+    // Disk dn
+    setVal('diskDnVal',d.disk_dn_pct+'%',d.disk_dn_pct);
+    $('diskDnSub').textContent=`${d.disk_dn_used} / ${d.disk_dn_total}`;
+    setBar('diskDnBar',d.disk_dn_pct);
+    // Net
+    $('netUp').textContent=d.net_up;$('netDn').textContent=d.net_dn;
+    $('netSent').textContent=d.net_sent;$('netRecv').textContent=d.net_recv;
+    // Detail
+    $('detUptime').textContent=fmtUptime(d.uptime);
+    $('detConns').textContent=d.active_conns||'—';
+    $('detMemFree').textContent=d.mem_avail;
+    $('detDiskUp').textContent=d.disk_up_free;
+    $('detDiskDn').textContent=d.disk_dn_free;
+    const load=Math.round((d.cpu_pct*0.5+d.mem_pct*0.3+d.disk_up_pct*0.2));
+    $('detLoad').textContent=load<50?'🟢 Nhẹ':load<75?'🟡 Trung bình':'🔴 Nặng';
+    // Status chip
+    const chip=$('statusChip');
+    if(d.cpu_pct>90||d.mem_pct>90){chip.textContent='● Tải Cao';chip.className='status-chip crit'}
+    else if(d.cpu_pct>70||d.mem_pct>75){chip.textContent='● Trung Bình';chip.className='status-chip warn'}
+    else{chip.textContent='● Online';chip.className='status-chip ok'}
+    // Chart data
+    CPU_H.push(d.cpu_pct);RAM_H.push(d.mem_pct);
+    if(CPU_H.length>60){CPU_H.shift();RAM_H.shift()}
+    drawChart();
+  }catch(e){const chip=$('statusChip');chip.textContent='● Offline';chip.className='status-chip crit'}
+}
+
+function drawChart(){
+  const canvas=$('chart');if(!canvas)return;
+  const W=canvas.offsetWidth,H=80;
+  canvas.width=W;canvas.height=H;
+  const c=canvas.getContext('2d');
+  c.clearRect(0,0,W,H);
+  // Grid lines
+  c.strokeStyle='#e5e7eb';c.lineWidth=1;
+  [25,50,75].forEach(y=>{const ry=H-y*H/100;c.beginPath();c.moveTo(0,ry);c.lineTo(W,ry);c.stroke()});
+  // Draw lines
+  function drawLine(data,color){
+    if(data.length<2)return;
+    c.beginPath();c.strokeStyle=color;c.lineWidth=2;c.lineJoin='round';
+    data.forEach((v,i)=>{const x=i*(W/(60-1)),y=H-v*H/100;i===0?c.moveTo(x,y):c.lineTo(x,y)});
+    c.stroke();
+  }
+  drawLine(CPU_H,'#1a56db');drawLine(RAM_H,'#059669');
+  // Legend
+  c.font='11px DM Sans,sans-serif';
+  c.fillStyle='#1a56db';c.fillRect(10,6,12,4);c.fillStyle='#374151';c.fillText('CPU',26,13);
+  c.fillStyle='#059669';c.fillRect(70,6,12,4);c.fillStyle='#374151';c.fillText('RAM',86,13);
+}
+
+async function boot(){
+  initSidebar();await applyBranding();
+  // Responsive detail grid
+  if(window.innerWidth<700)$('detailGrid').style.gridTemplateColumns='1fr';
+  await poll();setInterval(poll,3000);
+}
+boot();
+</script>
+</body></html>

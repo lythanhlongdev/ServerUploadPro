@@ -1,0 +1,106 @@
+<!DOCTYPE html><html lang="vi"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>LAN Vault — Bảo Mật</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&family=Fraunces:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head><body>
+<div class="sb-overlay"></div>
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-logo"><div class="sb-mark">⬡</div><div><div class="sb-name">LAN<span>Vault</span></div><div class="sb-sub">File Server v5</div></div></div>
+  <nav class="sb-nav">
+    <a class="sb-item" href="/"><i>⬆</i> Upload</a>
+    <a class="sb-item" href="/library"><i>🎬</i> Thư Viện</a>
+    <a class="sb-item active" href="/security"><i>🔒</i> Bảo Mật</a>
+    <a class="sb-item" href="/logs"><i>📋</i> Nhật Ký</a>
+    <a class="sb-item" href="/monitor"><i>📊</i> Monitor</a>
+  </nav>
+  <div class="sb-foot"><div class="sb-online"><div class="sb-dot"></div><div class="sb-url">Đang kết nối...</div></div></div>
+</aside>
+<div class="main">
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:10px"><button class="hamburger">☰</button><div class="tb-title">🔒 Bảo Mật</div></div>
+  <div class="tb-right"><button class="btn btn-ghost btn-sm" onclick="boot()">↻ Làm mới</button></div>
+</header>
+<div class="content">
+<div class="stats-row">
+  <div class="scard green"><div class="sc-icon">✅</div><div><div class="sc-val" id="sc1">0</div><div class="sc-lbl">IP Được phép</div></div></div>
+  <div class="scard red"><div class="sc-icon">🚫</div><div><div class="sc-val" id="sc2">0</div><div class="sc-lbl">IP Bị chặn</div></div></div>
+  <div class="scard amber"><div class="sc-icon">⚠</div><div><div class="sc-val" id="sc3">0</div><div class="sc-lbl">Lần truy cập trái phép</div></div></div>
+  <div class="scard blue"><div class="sc-icon">🔐</div><div><div class="sc-val" style="font-size:14px;color:var(--green)">ACTIVE</div><div class="sc-lbl">Bảo vệ IP</div></div></div>
+</div>
+<div class="two-col">
+<div>
+<div class="card">
+  <div class="card-head">
+    <span class="card-ttl">✅ Whitelist IP</span>
+    <div style="display:flex;gap:7px">
+      <input class="ipt" id="newIp" placeholder="192.168.1.xxx" style="width:150px" onkeydown="if(event.key==='Enter')addIP()">
+      <button class="btn btn-primary btn-sm" onclick="addIP()">＋ Thêm</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div id="wlWarn" class="alert-box alert-warn" style="display:none">⚠ <strong>Danh sách trống!</strong> Tất cả thiết bị đang bị chặn.</div>
+    <div id="wlTable"></div>
+    <div id="myIp" style="margin-top:10px"></div>
+  </div>
+</div>
+<div class="card">
+  <div class="card-head">
+    <span class="card-ttl">🚫 IP Truy Cập Trái Phép</span>
+    <button class="btn btn-danger btn-sm" onclick="clearBlocked()">🗑 Xóa tất cả</button>
+  </div>
+  <div class="card-body" id="blockedTable"></div>
+</div>
+</div>
+<div class="right-col">
+<div class="card">
+  <div class="card-head"><span class="card-ttl">ℹ Hướng dẫn</span></div>
+  <div class="card-body">
+    <div class="guide-list">
+      <div class="guide-item"><div class="guide-num">1</div><div>Thêm IP thiết bị vào whitelist để cấp quyền truy cập không cần đăng nhập.</div></div>
+      <div class="guide-item"><div class="guide-num">2</div><div>Danh sách <strong>trống</strong> = chặn tất cả (trừ localhost).</div></div>
+      <div class="guide-item"><div class="guide-num">3</div><div>IP của bạn hiện tại hiển thị bên dưới — nhấn "Dùng" để cấp quyền nhanh.</div></div>
+      <div class="guide-item"><div class="guide-num">4</div><div>Mọi lần bị chặn đều ghi log và hiển thị bảng bên trái.</div></div>
+    </div>
+    <div style="margin-top:14px;padding:12px;background:var(--green-lt);border:1px solid #a7f3d0;border-radius:9px;font-size:12px;color:var(--text2)">
+      <strong>📱 Tìm IP điện thoại</strong><br>
+      Android: Cài đặt → WiFi → Thông tin mạng<br>
+      iPhone: Cài đặt → WiFi → ⓘ<br>
+      Windows: <code style="background:var(--bg);padding:1px 4px;border-radius:3px">ipconfig</code><br>
+      Linux: <code style="background:var(--bg);padding:1px 4px;border-radius:3px">ip addr</code>
+    </div>
+  </div>
+</div>
+</div></div>
+</div></div></div>
+<div id="toasts" class="toast-wrap"></div>
+<script src="/static/shared.js"></script>
+<script>
+async function boot(){
+  initSidebar();
+  const info=await applyBranding();
+  if(info)$('myIp').innerHTML=`<div class="my-ip-row"><span class="my-ip-lbl">💻 IP của bạn</span><div style="display:flex;gap:6px;align-items:center"><span class="my-ip-val">${info.your_ip}</span><button onclick="document.getElementById('newIp').value='${info.your_ip}'" class="btn btn-xs btn-accent-lt">← Dùng</button></div></div>`;
+  const d=await api('/api/ips');
+  renderWL(d.allowed_ips);renderBlocked(d.blocked_ips||[]);
+}
+function renderWL(ips){
+  $('sc1').textContent=ips.length;
+  $('wlWarn').style.display=ips.length?'none':'';
+  $('wlTable').innerHTML=ips.length?`<table class="ftbl"><thead><tr><th>#</th><th>IP</th><th>Trạng thái</th><th></th></tr></thead><tbody>${
+    ips.map((ip,i)=>`<tr><td class="fs">${i+1}</td><td><span class="ip-chip green">🟢 ${ip}</span></td><td><span class="badge-sm green">Cho phép</span></td><td><button class="btn btn-danger btn-sm" onclick="rmIP('${ip}')">✕</button></td></tr>`).join('')
+  }</tbody></table>`:'<div class="empty-ph" style="padding:20px">Chưa có IP nào</div>';
+}
+function renderBlocked(bl){
+  $('sc2').textContent=bl.length;$('sc3').textContent=bl.reduce((a,b)=>a+(b.attempts||0),0);
+  $('blockedTable').innerHTML=bl.length?`<table class="ftbl"><thead><tr><th>IP</th><th>Lần</th><th>Mức</th><th></th></tr></thead><tbody>${
+    bl.sort((a,b)=>b.attempts-a.attempts).map(b=>`<tr><td><span class="ip-chip red">🔴 ${b.ip}</span></td><td class="fs"><strong style="color:var(--red)">${b.attempts}</strong></td><td>${b.attempts>=10?'<span class="badge-sm red">⚠ Nguy</span>':b.attempts>=3?'<span class="badge-sm amber">Chú ý</span>':'<span class="badge-sm gray">Thấp</span>'}</td><td style="display:flex;gap:5px"><button class="btn btn-primary btn-sm" onclick="allowIP('${b.ip}')">✓</button><button class="btn btn-ghost btn-sm" onclick="dismiss('${b.ip}')">✕</button></td></tr>`).join('')
+  }</tbody></table>`:'<div class="empty-ph" style="color:var(--green)">✓ Không có IP đáng ngờ</div>';
+}
+async function addIP(){const v=$('newIp').value.trim();if(!v)return;const d=await api('/api/ips',{method:'POST',body:JSON.stringify({ip:v})});renderWL(d.allowed_ips);$('newIp').value='';toast('✓ '+v,'ok')}
+async function rmIP(ip){if(!confirm(`Xóa "${ip}"?`))return;const d=await api('/api/ips/'+ip.replace(/\./g,'_'),{method:'DELETE'});renderWL(d.allowed_ips)}
+async function allowIP(ip){const d=await api('/api/ips',{method:'POST',body:JSON.stringify({ip})});renderWL(d.allowed_ips);const r=await api('/api/ips');renderBlocked(r.blocked_ips||[]);toast('✓ Cấp phép: '+ip,'ok')}
+async function dismiss(ip){await api('/api/blocked/'+ip.replace(/\./g,'_'),{method:'DELETE'});const r=await api('/api/ips');renderBlocked(r.blocked_ips||[])}
+async function clearBlocked(){if(!confirm('Xóa tất cả?'))return;await api('/api/blocked',{method:'DELETE'});renderBlocked([]);toast('Đã xóa','ok')}
+boot();setInterval(boot,15000);
+</script></body></html>

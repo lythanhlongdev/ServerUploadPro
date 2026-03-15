@@ -1,0 +1,220 @@
+<!DOCTYPE html><html lang="vi"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>LAN Vault — Upload</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&family=Fraunces:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head><body>
+<div class="sb-overlay"></div>
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-logo"><div class="sb-mark">⬡</div><div><div class="sb-name">LAN<span>Vault</span></div><div class="sb-sub">File Server v5</div></div></div>
+  <nav class="sb-nav">
+    <a class="sb-item active" href="/"><i>⬆</i> Upload</a>
+    <a class="sb-item" href="/library"><i>🎬</i> Thư Viện</a>
+    <a class="sb-item" href="/security"><i>🔒</i> Bảo Mật <span class="sb-badge" id="blockedBadge" style="display:none"></span></a>
+    <a class="sb-item" href="/logs"><i>📋</i> Nhật Ký</a>
+    <a class="sb-item" href="/monitor"><i>📊</i> Monitor</a>
+  </nav>
+  <div class="sb-foot"><div class="sb-online"><div class="sb-dot"></div><div class="sb-url">Đang kết nối...</div></div></div>
+</aside>
+<div class="main">
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:10px">
+    <button class="hamburger" aria-label="Menu">☰</button>
+    <div class="tb-title">⬆ Upload File</div>
+  </div>
+  <div class="tb-right">
+    <div class="view-sw"><button class="vsw on" id="vg" onclick="setV('grid')">⊞</button><button class="vsw" id="vl" onclick="setV('list')">☰</button></div>
+  </div>
+</header>
+<div class="content">
+<div class="stats-row">
+  <div class="scard blue"><div class="sc-icon">📁</div><div><div class="sc-val" id="sc1">—</div><div class="sc-lbl">File đã upload</div></div></div>
+  <div class="scard green"><div class="sc-icon">💾</div><div><div class="sc-val" id="sc2">—</div><div class="sc-lbl">Dung lượng</div></div></div>
+  <div class="scard amber"><div class="sc-icon">📂</div><div><div class="sc-val sc-path" id="sc3">—</div><div class="sc-lbl">Thư mục lưu</div></div></div>
+</div>
+<div class="two-col">
+<div>
+<div class="card">
+  <div class="card-head"><span class="card-ttl">⬆ Tải Lên</span></div>
+  <div class="card-body">
+    <label for="fileInput" style="cursor:pointer;display:block">
+      <div class="dropzone" id="dz">
+        <div class="dz-icon">☁</div>
+        <div class="dz-title">Kéo & thả hoặc nhấn chọn file</div>
+        <div class="dz-sub">Ảnh · Video · Audio · PDF · Tài liệu<br><small>File thực thi bị chặn tự động</small></div>
+        <div class="btn btn-primary" style="margin-top:14px;pointer-events:none">＋ Chọn File</div>
+      </div>
+    </label>
+    <input type="file" id="fileInput" multiple style="position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0">
+    <div id="uploadQueue" style="margin-top:10px"></div>
+  </div>
+</div>
+<div class="card" style="margin-top:0">
+  <div class="card-head">
+    <span class="card-ttl">📁 Đã Upload</span>
+    <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+      <div class="filter-pills" id="pills">
+        <button class="pill on" data-f="all">Tất cả</button>
+        <button class="pill" data-f="image">🖼</button>
+        <button class="pill" data-f="video">🎬</button>
+        <button class="pill" data-f="audio">🎵</button>
+        <button class="pill" data-f="file">📄</button>
+      </div>
+    </div>
+  </div>
+  <div class="card-body" id="fileArea"><div class="loading-ph">⏳ Đang tải...</div></div>
+</div>
+</div>
+<div class="right-col">
+  <div class="card">
+    <div class="card-head"><span class="card-ttl">📱 QR Truy Cập</span></div>
+    <div class="card-body" style="text-align:center">
+      <div class="qr-wrap"><div id="qrDiv"></div></div>
+      <div class="qr-cap">Quét để truy cập từ điện thoại cùng mạng LAN</div>
+      <div class="qr-url" id="qrUrl">…</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-ttl">🔒 IP Whitelist</span></div>
+    <div class="card-body">
+      <div id="ipList" class="ip-list"></div>
+      <div class="ip-add-row">
+        <input class="ipt" id="newIp" placeholder="192.168.1.xxx" onkeydown="if(event.key==='Enter')addIP()">
+        <button class="btn btn-primary btn-sm" onclick="addIP()">+</button>
+      </div>
+      <div id="myIp"></div>
+      <p class="hint">💡 Localhost luôn được phép</p>
+    </div>
+  </div>
+</div>
+</div>
+</div></div></div>
+
+<div class="lb" id="lb">
+  <button class="lb-close" onclick="closeLb()">✕</button>
+  <button class="lb-nav" id="lbP" onclick="navLb(-1)">‹</button>
+  <button class="lb-nav" id="lbN" onclick="navLb(1)">›</button>
+  <div id="lbMedia"></div>
+  <div class="lb-bar">
+    <div class="lb-info" id="lbInfo"></div>
+    <div style="display:flex;gap:7px">
+      <button class="btn btn-primary btn-sm" id="lbDl">⬇ Tải về</button>
+      <button class="btn btn-danger btn-sm" id="lbDel">🗑</button>
+    </div>
+  </div>
+</div>
+<div id="toasts" class="toast-wrap"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/static/shared.js"></script>
+<script>
+let allFiles=[],filtered=[],lbFiles=[],lbIdx=0,curF='all',curV='grid';
+async function boot(){
+  initSidebar();
+  const d=await applyBranding();
+  if(d){
+    $('sc1').textContent=d.upload_count;$('sc2').textContent=d.upload_size;$('sc3').textContent=d.upload_dir;
+    $('qrUrl').textContent=d.url;
+    if(!$('qrDiv').firstChild)new QRCode($('qrDiv'),{text:d.url,width:140,height:140,colorDark:'#111827',colorLight:'#fff'});
+    $('myIp').innerHTML=`<div class="my-ip-row"><span class="my-ip-lbl">📱 IP của bạn</span><div style="display:flex;gap:6px;align-items:center"><span class="my-ip-val">${d.your_ip}</span><button onclick="document.getElementById('newIp').value='${d.your_ip}'" class="btn btn-xs btn-accent-lt">Dùng</button></div></div>`;
+  }
+  await loadFiles();await loadIPs();
+  setupDrop();
+  setInterval(()=>{loadFiles();applyBranding()},30000);
+}
+async function loadFiles(){
+  try{const d=await api('/api/upload/files');allFiles=d.files||[];applyFilter()}
+  catch(e){$('fileArea').innerHTML='<p style="color:var(--red);padding:20px">Lỗi tải file</p>'}
+}
+function applyFilter(){
+  filtered=allFiles.filter(f=>(curF==='all'||f.type===curF));
+  lbFiles=filtered.filter(f=>f.type==='image'||f.type==='video');
+  renderFiles();
+}
+function renderFiles(){
+  const a=$('fileArea');
+  if(!filtered.length){a.innerHTML='<div class="empty-ph">📭 Chưa có file</div>';return}
+  if(curV==='grid')a.innerHTML=`<div class="media-grid">${filtered.map((f,i)=>card(f,i)).join('')}</div>`;
+  else a.innerHTML=tbl(filtered);
+}
+function card(f,i){
+  const v=`/api/upload/view/${enc(f.name)}`;
+  const thumb=f.type==='image'?`<img src="${v}" loading="lazy" alt="">`:
+    f.type==='video'?`<video src="${v}" preload="none"></video>`:
+    `<div class="file-ph">${fileIcon(f)}<span class="file-ext">${f.ext||'?'}</span></div>`;
+  return `<div class="mcard" onclick="openFile('${esc(f.name)}',${i})">
+    ${thumb}${f.type==='video'?'<div class="vid-tag">▶</div>':''}
+    <div class="mcard-ov">
+      <div class="mcard-name">${esc(f.name)}</div>
+      <div class="mcard-acts">
+        <button class="ib" onclick="event.stopPropagation();dl('${esc(f.name)}')" >⬇</button>
+        <button class="ib" onclick="event.stopPropagation();del('${esc(f.name)}')" style="border-color:rgba(220,38,38,.4)">🗑</button>
+      </div>
+    </div></div>`;
+}
+function tbl(files){
+  return`<table class="ftbl"><thead><tr><th>File</th><th>Size</th><th>Ngày</th><th></th></tr></thead><tbody>${
+  files.map((f,i)=>`<tr onclick="openFile('${esc(f.name)}',${i})"><td><span>${fileIcon(f)}</span> <span class="fn">${esc(f.name)}</span></td><td class="fs">${f.size_h}</td><td class="fd">${f.modified}</td><td onclick="event.stopPropagation()"><div style="display:flex;gap:5px"><button class="btn btn-ghost btn-sm" onclick="dl('${esc(f.name)}')">⬇</button><button class="btn btn-danger btn-sm" onclick="del('${esc(f.name)}')">🗑</button></div></td></tr>`).join('')
+  }</tbody></table>`;
+}
+$('pills').addEventListener('click',e=>{const b=e.target.closest('.pill');if(!b)return;$('pills').querySelectorAll('.pill').forEach(p=>p.classList.remove('on'));b.classList.add('on');curF=b.dataset.f;applyFilter()});
+function setV(v){curV=v;$('vg').classList.toggle('on',v==='grid');$('vl').classList.toggle('on',v==='list');renderFiles()}
+function setupDrop(){
+  const dz=$('dz'),inp=$('fileInput');
+  dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('dz-over')});
+  dz.addEventListener('dragleave',()=>dz.classList.remove('dz-over'));
+  dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('dz-over');run(Array.from(e.dataTransfer.files))});
+  inp.addEventListener('change',()=>{if(inp.files.length){run(Array.from(inp.files));inp.value=''}});
+}
+async function run(files){for(const f of files)await upOne(f);loadFiles();applyBranding()}
+async function upOne(file){
+  const q=$('uploadQueue'),id='u'+Date.now();
+  const el=document.createElement('div');el.id=id;el.className='uitem';
+  el.innerHTML=`<div class="ui-row"><span class="ui-name">${esc(file.name)}</span><span class="ui-pct" id="${id}s">0%</span></div><div class="prog"><div class="prog-fill" id="${id}b"></div></div>`;
+  q.prepend(el);
+  const setS=(t,c='')=>{const e=$(`${id}s`);if(e){e.textContent=t;e.className='ui-pct '+c}};
+  const setB=(p,c='')=>{const e=$(`${id}b`);if(e){e.style.width=p+'%';e.className='prog-fill '+c}};
+  return new Promise(r=>{
+    const fd=new FormData();fd.append('file',file);
+    const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload');
+    xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);setS(p+'%');setB(p)}};
+    xhr.onload=()=>{
+      if(xhr.status===200){setS('✓','ok');setB(100,'done');toast('✓ '+file.name,'ok')}
+      else if(xhr.status===409){setS('⚠ Đã tồn tại','warn');setB(100,'warn');toast('⚠ Đã tồn tại','warn')}
+      else{let m='Lỗi';try{m=JSON.parse(xhr.responseText).detail}catch{}setS('✗ '+m,'err');setB(100,'err');toast('✗ '+m,'err')}
+      setTimeout(()=>el.remove(),3500);r();
+    };
+    xhr.onerror=()=>{setS('✗ Mạng','err');r()};xhr.send(fd);
+  });
+}
+function openFile(name,i){const f=filtered[i];if(!f)return;if(f.type==='image'||f.type==='video'){lbIdx=lbFiles.findIndex(x=>x.name===name);if(lbIdx<0)lbIdx=0;showLb(lbFiles[lbIdx])}else dl(name)}
+function dl(name){const a=document.createElement('a');a.href=`/api/upload/download/${enc(name)}`;a.download=name;a.click()}
+async function del(name){
+  if(!confirm(`Xóa "${name}"?`))return;
+  const r=await fetch(`/api/upload/files/${enc(name)}`,{method:'DELETE'});
+  if(r.ok){toast('🗑 Đã xóa','ok');loadFiles();if($('lb').classList.contains('on'))closeLb()}
+  else toast('Lỗi xóa','err');
+}
+// LIGHTBOX — stops previous media before loading new
+function showLb(f){
+  stopLbMedia();
+  $('lb').classList.add('on');
+  $('lbInfo').textContent=f.name+' · '+f.size_h;
+  $('lbDl').onclick=()=>dl(f.name);$('lbDel').onclick=()=>del(f.name);
+  $('lbP').style.display=lbFiles.length>1?'flex':'none';
+  $('lbN').style.display=lbFiles.length>1?'flex':'none';
+  if(f.type==='image')$('lbMedia').innerHTML=`<img src="/api/upload/view/${enc(f.name)}" class="lb-img">`;
+  else $('lbMedia').innerHTML=`<video src="/api/upload/view/${enc(f.name)}" class="lb-video" controls autoplay playsinline preload="metadata"></video>`;
+}
+function stopLbMedia(){const v=$('lbMedia').querySelector('video');if(v){v.pause();v.src='';v.load()}$('lbMedia').innerHTML=''}
+function closeLb(){stopLbMedia();$('lb').classList.remove('on')}
+function navLb(d){lbIdx=(lbIdx+d+lbFiles.length)%lbFiles.length;showLb(lbFiles[lbIdx])}
+$('lb').addEventListener('click',e=>{if(e.target===$('lb'))closeLb()});
+document.addEventListener('keydown',e=>{if(!$('lb').classList.contains('on'))return;if(e.key==='Escape')closeLb();if(e.key==='ArrowLeft')navLb(-1);if(e.key==='ArrowRight')navLb(1)});
+async function loadIPs(){const d=await api('/api/ips');renderIPs(d.allowed_ips)}
+function renderIPs(ips){$('ipList').innerHTML=ips.length?ips.map(ip=>`<div class="ip-row"><span class="ip-val">🟢 ${ip}</span><button class="btn btn-danger btn-sm" onclick="rmIP('${ip}')">✕</button></div>`).join(''):'<div class="ip-empty">⚠ Tất cả đang bị chặn!</div>'}
+async function addIP(){const v=$('newIp').value.trim();if(!v)return;const d=await api('/api/ips',{method:'POST',body:JSON.stringify({ip:v})});renderIPs(d.allowed_ips);$('newIp').value='';toast('✓ '+v,'ok')}
+async function rmIP(ip){const d=await api('/api/ips/'+ip.replace(/\./g,'_'),{method:'DELETE'});renderIPs(d.allowed_ips)}
+boot();
+</script>
+</body></html>
